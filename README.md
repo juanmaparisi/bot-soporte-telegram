@@ -1,18 +1,53 @@
-# Bot de soporte en Telegram con agentes de IA
+# Telegram Support Bot with AI Agents
 
-Workflow de **n8n** que atiende a los clientes de una tienda online por Telegram. Un router con IA clasifica cada mensaje y lo deriva a un agente especialista: uno consulta el estado de los pedidos en la base de datos y el otro responde según las políticas de la tienda. Cuando hace falta una persona, el caso pasa a un operador que responde desde su propio Telegram.
+🇬🇧 English below · 🇦🇷 [Versión en español](#español)
 
-
+An **n8n** workflow that handles customer support for an online store on Telegram. An AI router classifies every message and hands it to a specialist agent: one looks up order status in the database, the other answers based on the store's policies. When a human is needed, the case goes to an operator who replies from their own Telegram.
 
 https://github.com/user-attachments/assets/d97f5bf6-b8d6-4636-a40c-f8fae17f25fe
 
+## English
 
+### What it solves
 
-## Qué resuelve
+Most online-store questions are always the same: where is my order, how long does shipping take, how do I return something. This bot answers them instantly with real data and leaves to a person whatever needs judgment: complaints, refunds, delayed orders or legal issues. Safety and cost rules live in code, not in the AI's hands.
+
+### How it works
+
+1. **Rules before AI.** Commands, non-text messages, group chats and old messages are handled without calling the model. Card numbers and passwords are masked, and prompt-injection attempts and legal topics are flagged.
+2. **Context and limits.** The last 8 messages are loaded as context, and usage limits apply per customer per hour and globally per day. If a chat has an open human case, messages go straight to the operator.
+3. **Router.** A model classifies intent as `ORDER`, `QUESTION` or `HUMAN`, with schema-validated JSON output.
+4. **Specialist agents.** The *orders* agent asks for order number + email and queries PostgreSQL through a tool. The *questions* agent answers only from the configured policies and offers a human when the answer isn't there.
+5. **Validation in code.** Every reply is checked: sensitive data removed, length capped, and any promise of refunds, discounts or freebies is blocked and escalated instead of sent.
+6. **Human handoff.** The operator gets an alert with the reason, flags and recent conversation, replies with `/r N message` and hands the chat back to the bot with `/cerrar N`.
+
+### Key design decisions
+
+- **Router + specialists instead of one big agent:** short prompts, one data source each, traceable routing.
+- **No access to other people's orders:** lookups require order number *and* email; the DB user is read-only on a single table.
+- **Risk rules in code, not just in the prompt:** the model isn't deterministic, so code is the last line of defense.
+- **Cost control:** per-user and daily caps; anything that doesn't need AI never calls the model.
+- **Fault tolerance:** failed model calls are retried, then a fallback message is sent — the customer is never left without an answer.
+
+### Stack
+
+n8n · Telegram · OpenAI (gpt-4.1-mini) · PostgreSQL
+
+> Setup instructions are in the Spanish section below; node and field names in the workflow are in Spanish.
+
+---
+
+## Español
+
+**Bot de soporte en Telegram con agentes de IA**
+
+Workflow de **n8n** que atiende a los clientes de una tienda online por Telegram. Un router con IA clasifica cada mensaje y lo deriva a un agente especialista: uno consulta el estado de los pedidos en la base de datos y el otro responde según las políticas de la tienda. Cuando hace falta una persona, el caso pasa a un operador que responde desde su propio Telegram.
+
+### Qué resuelve
 
 La mayoría de las consultas de una tienda online son siempre las mismas: dónde está mi pedido, cuánto tarda el envío, cómo hago un cambio. Este bot las responde al instante con datos reales y deja a una persona lo que necesita criterio: reclamos, reembolsos, pedidos demorados o temas legales. Las reglas de seguridad y de costo están en código, no libradas a la IA.
 
-## Cómo funciona
+### Cómo funciona
 
 ```mermaid
 flowchart LR
@@ -42,7 +77,7 @@ flowchart LR
 6. **Derivación.** Se registra un caso (uno abierto por chat) y se le avisa al cliente. El operador recibe una alerta con el motivo, las marcas del mensaje y los últimos mensajes desde el último caso cerrado. Responde con `/r N mensaje` y devuelve el chat al bot con `/cerrar N`.
 7. **Historial.** Todo lo enviado queda en PostgreSQL. Es la memoria del bot y el registro de cada conversación.
 
-## Decisiones de diseño
+### Decisiones de diseño
 
 - **Router + especialistas en lugar de un solo agente grande.** Cada agente tiene un prompt corto, una sola fuente y sus propias herramientas: el de consultas no puede tocar la base de pedidos. El router con salida estructurada hace que la derivación sea trazable.
 - **Sin acceso a pedidos ajenos.** La consulta exige número de pedido y email a la vez, y no dice cuál de los dos está mal. El usuario de la base solo puede leer la tabla de pedidos, y la consulta devuelve únicamente estado, fechas, envío y productos.
@@ -53,14 +88,14 @@ flowchart LR
 - **Memoria propia en PostgreSQL.** El historial se guarda en una tabla de la base en lugar del nodo de memoria de n8n. Sirve para el contexto, para los límites y para el operador, y el usuario de la base no necesita permisos para crear tablas.
 - **Tolerancia a fallas.** Si un modelo falla, se reintenta. Si falla de nuevo, el cliente recibe un mensaje de contingencia y no queda sin respuesta.
 
-## Limitaciones conocidas
+### Limitaciones conocidas
 
 - Los pedidos son de ejemplo. En producción, `consultar_pedido` se apunta a la base o a la API de la tienda.
 - Lee solo texto: no procesa audios, fotos ni archivos.
 - El historial completo nunca se borra. En producción conviene definir cuánto tiempo se guarda.
 - El operador es un solo chat de Telegram. Para un equipo, se puede usar un grupo o un panel aparte.
 
-## Configuración
+### Configuración
 
 Nodo **Configuración**:
 
@@ -74,7 +109,7 @@ Nodo **Configuración**:
 | `limite_diario` | Mensajes totales por día, entre todos los clientes |
 | `max_caracteres` | Largo máximo de un mensaje del cliente |
 
-## Instalación
+### Instalación
 
 **Requisitos:** n8n con URL pública HTTPS (Telegram necesita llegar al webhook), PostgreSQL y una API key de OpenAI.
 
@@ -92,14 +127,14 @@ Nodo **Configuración**:
 
 Los comandos del operador empiezan con `/`. Cualquier otro mensaje desde ese chat se trata como de un cliente, así que la demo se puede probar con una sola cuenta.
 
-## Archivos
+### Archivos
 
 | Archivo | Contenido |
 | --- | --- |
 | `bot-soporte-telegram.json` | El workflow para importar en n8n |
 | `schema.sql` | Tablas, pedidos de ejemplo y permisos |
 
-## Tecnologías
+### Tecnologías
 
 n8n · Telegram · OpenAI (gpt-4.1-mini) · PostgreSQL
 
